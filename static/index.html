@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>会話 · Kaiwa</title>
+  <link rel="stylesheet" href="/static/style.css?v=5" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-jp">会話</span>
+        <span class="brand-en">Kaiwa</span>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="control-group">
+          <span class="control-label">Chat</span>
+          <select id="conversation-select" tabindex="-1"></select>
+        </label>
+        <button id="new-chat-btn" class="btn-subtle" type="button" tabindex="-1" title="Start new conversation">
+          + New
+        </button>
+        <button id="delete-chat-btn" class="btn-subtle btn-danger" type="button" tabindex="-1" title="Delete current conversation">
+          Delete
+        </button>
+
+        <div class="divider"></div>
+
+        <label class="control-group">
+          <span class="control-label">Persona</span>
+          <select id="persona-select" tabindex="-1"></select>
+        </label>
+        <button id="edit-personas-btn" class="btn-subtle" type="button" tabindex="-1" title="Create or edit characters">
+          Characters
+        </button>
+        <button id="open-profile-btn" class="btn-subtle" type="button" tabindex="-1" title="Fluency gauge, long-term memory, and known-word dictionary">
+          Profile &amp; Vocab
+        </button>
+
+        <div class="divider"></div>
+
+        <label class="control-group">
+          <span class="control-label">Model</span>
+          <select id="model-select" tabindex="-1"></select>
+        </label>
+        <button id="autoplay-btn" class="btn-subtle btn-active" type="button" tabindex="-1" title="Toggle auto-playing partner voice replies">
+          🔊 Auto
+        </button>
+        <span id="ollama-status" class="status-dot" title="Checking Ollama..."></span>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <main id="messages-viewport" class="messages-viewport">
+        <div id="messages-list" class="messages-list"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <div class="empty-jp">はじめましょう！</div>
+          <p>Press <kbd>i</kbd> to start typing in Japanese and press <kbd>Enter</kbd> to talk with <span id="empty-partner-name">ハル</span>.</p>
+          <div class="key-legend">
+            <span><kbd>j</kbd> / <kbd>k</kbd> select message</span>
+            <span><kbd>0-9</kbd> select word</span>
+            <span>Hold <kbd>f</kbd> furigana</span>
+            <span>Hold <kbd>t</kbd> translate / meaning</span>
+            <span><kbd>a</kbd> analysis / tutor</span>
+            <span><kbd>gg</kbd> / <kbd>G</kbd> top / bottom</span>
+            <span><kbd>Esc</kbd> clear selection</span>
+          </div>
+        </div>
+      </main>
+
+      <!-- Phase 2: Side-by-Side Shadow Tutor / Analysis Pane -->
+      <aside id="tutor-pane" class="tutor-pane hidden" aria-label="Shadow Tutor Analysis">
+        <div class="tutor-header">
+          <div class="tutor-title">
+            <span class="tutor-badge">ANALYSIS</span>
+            <span>Shadow Tutor</span>
+          </div>
+          <div class="tutor-header-actions">
+            <button id="tutor-clear-btn" class="btn-subtle" type="button" tabindex="-1" title="Clear this analysis thread">
+              Clear
+            </button>
+            <button id="tutor-close-btn" class="btn-subtle" type="button" tabindex="-1" title="Close Analysis Mode (Esc)">
+              Esc · Close
+            </button>
+          </div>
+        </div>
+
+        <div id="tutor-target-card" class="tutor-target-card">
+          <div id="tutor-target-label" class="tutor-target-label"></div>
+          <div id="tutor-target-text" class="tutor-target-text"></div>
+        </div>
+
+        <div id="tutor-messages" class="tutor-messages"></div>
+
+        <div class="tutor-composer">
+          <textarea
+            id="tutor-input"
+            rows="2"
+            placeholder="Ask a question or add context… or press Enter for a full breakdown"
+          ></textarea>
+          <button id="tutor-send-btn" class="tutor-send-btn" type="button" tabindex="-1">Analyze</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Word definition peek overlay (shown while holding 't' with a word highlighted) -->
+    <div id="word-peek-card" class="word-peek-card hidden" aria-live="polite">
+      <div class="peek-header">
+        <span id="peek-surface" class="peek-surface"></span>
+        <span id="peek-reading" class="peek-reading"></span>
+        <span id="peek-pos" class="peek-pos"></span>
+        <span id="peek-conj" class="peek-conj"></span>
+        <span id="peek-lemma" class="peek-lemma"></span>
+      </div>
+      <ol id="peek-gloss-list" class="peek-gloss-list"></ol>
+    </div>
+
+    <!-- Transient toast notification -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Vim-style status & persistent word-number bar -->
+    <div id="vim-bar" class="vim-bar">
+      <div class="vim-left">
+        <span id="mode-badge" class="mode-badge mode-normal">NORMAL</span>
+        <span id="scope-badge" class="scope-badge">GLOBAL</span>
+        <div id="number-box" class="number-box hidden">
+          <span class="number-prompt">#</span>
+          <span id="number-value" class="number-value"></span>
+          <span class="number-cursor"></span>
+        </div>
+      </div>
+      <div class="vim-hints">
+        <span><kbd>i</kbd> type</span>
+        <span>hold <kbd>Space</kbd> talk</span>
+        <span><kbd>s</kbd> speak</span>
+        <span><kbd>j</kbd>/<kbd>k</kbd> msg</span>
+        <span><kbd>1-9</kbd> word</span>
+        <span>hold <kbd>f</kbd> furi</span>
+        <span>hold <kbd>t</kbd> eng</span>
+        <span><kbd>a</kbd> analyze</span>
+        <span><kbd>e</kbd> edit</span>
+        <span><kbd>Esc</kbd> exit</span>
+      </div>
+    </div>
+
+    <!-- Rewind banner (shown when editing a previous user message) -->
+    <div id="rewind-banner" class="rewind-banner hidden">
+      <span id="rewind-banner-text"></span>
+      <button id="rewind-cancel-btn" class="btn-subtle" type="button" tabindex="-1">Esc · Cancel</button>
+    </div>
+
+    <!-- Composer -->
+    <footer class="composer">
+      <textarea
+        id="chat-input"
+        rows="1"
+        placeholder="Press i to write in Japanese… (Enter to send, Shift+Enter for newline, Esc for Normal mode)"
+      ></textarea>
+      <button id="send-btn" class="send-btn" type="button" tabindex="-1">Send</button>
+    </footer>
+
+    <!-- Character / Persona Manager Modal -->
+    <div id="persona-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="persona-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="persona-modal-title">Characters &amp; Personas</h2>
+          <button id="persona-modal-close" class="btn-subtle" type="button">Esc · Close</button>
+        </div>
+        <div class="modal-body">
+          <aside class="persona-sidebar">
+            <button id="persona-new-btn" class="btn-accent-outline" type="button">+ New Character</button>
+            <div id="persona-list" class="persona-list"></div>
+          </aside>
+          <form id="persona-form" class="persona-form">
+            <div class="form-row">
+              <label for="pf-name">Name (displayed in chat)</label>
+              <input id="pf-name" type="text" required placeholder="e.g. ハル, マスター, リナ" />
+            </div>
+            <div class="form-row">
+              <label for="pf-tagline">Short Tagline</label>
+              <input id="pf-tagline" type="text" placeholder="e.g. Sarcastic late-night ramen chef" />
+            </div>
+            <div class="form-row">
+              <label for="pf-style">Speech Style (Japanese or English)</label>
+              <input id="pf-style" type="text" placeholder="e.g. 親しい友達との自然なタメ口（です・ますなし）" />
+              <div class="preset-chips">
+                <button type="button" class="chip" data-style="親しい友達との自然なタメ口（です・ますは使わず、くだけた話し方）">Casual タメ口</button>
+                <button type="button" class="chip" data-style="落ち着いた大人のくだけた口調（〜だな、〜だろ、少しぶっきらぼう）">Blunt / Gruff</button>
+                <button type="button" class="chip" data-style="元気でノリのいいタメ口（〜じゃん、〜てる、感情豊か）">Energetic</button>
+                <button type="button" class="chip" data-style="親しみやすい関西弁（〜やん、〜やねん、〜やで、フレンドリー）">Kansai-ben</button>
+                <button type="button" class="chip" data-style="丁寧だが堅苦しすぎない自然なです・ます口調">Natural Polite</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="pf-voice">Voice (VOICEVOX)</label>
+              <div class="voice-picker-row">
+                <select id="pf-voice"></select>
+                <div class="voice-speed-wrap">
+                  <input id="pf-speed" type="range" min="0.75" max="1.35" step="0.05" value="1.0" />
+                  <span id="pf-speed-val" class="voice-speed-val">1.00x</span>
+                </div>
+                <button id="pf-test-voice-btn" class="btn-subtle" type="button">▶ Test</button>
+              </div>
+            </div>
+            <div class="form-row form-grow">
+              <label for="pf-personality">Personality, Backstory &amp; Quirks (English or Japanese)</label>
+              <textarea id="pf-personality" rows="6" placeholder="Describe their vibe, interests, sense of humor, how they react to you..."></textarea>
+            </div>
+            <div class="form-actions">
+              <button id="pf-delete-btn" class="btn-subtle btn-danger" type="button">Delete</button>
+              <div class="form-actions-right">
+                <button id="pf-save-btn" class="btn-subtle" type="submit">Save</button>
+                <button id="pf-save-chat-btn" class="send-btn" type="button">Save &amp; Start Chat</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 4: Profile, Long-Term Memory & Known-Word Dictionary Modal -->
+    <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <div class="modal-header-tabs">
+            <h2 id="profile-modal-title">Profile &amp; Fluency</h2>
+            <div class="tab-strip">
+              <button type="button" class="tab-btn active" data-tab="fluency">Fluency &amp; Profile</button>
+              <button type="button" class="tab-btn" data-tab="memory">Long-Term Memory</button>
+              <button type="button" class="tab-btn" data-tab="vocab">Known-Word Dictionary</button>
+            </div>
+          </div>
+          <button id="profile-modal-close" class="btn-subtle" type="button">Esc · Close</button>
+        </div>
+
+        <div class="profile-modal-body">
+          <!-- Tab 1: Fluency & Starting Profile -->
+          <section id="tab-fluency" class="tab-panel">
+            <div class="fluency-hero">
+              <div>
+                <div class="fluency-kicker">ESTIMATED FLUENCY</div>
+                <div id="fl-level" class="fluency-level">Computing…</div>
+                <div id="fl-sub" class="fluency-sub"></div>
+              </div>
+              <div class="fluency-metrics">
+                <div class="metric-card">
+                  <div id="fl-active" class="metric-num metric-green">0</div>
+                  <div class="metric-label">Active Words</div>
+                </div>
+                <div class="metric-card">
+                  <div id="fl-passive" class="metric-num metric-blue">0</div>
+                  <div class="metric-label">Passive Words</div>
+                </div>
+                <div class="metric-card">
+                  <div id="fl-learning" class="metric-num metric-cyan">0</div>
+                  <div class="metric-label">Peeked / Learning</div>
+                </div>
+                <div class="metric-card">
+                  <div id="fl-peek-rate" class="metric-num">0%</div>
+                  <div class="metric-label">Peek Rate</div>
+                </div>
+              </div>
+            </div>
+
+            <div id="fl-friction-wrap" class="friction-wrap hidden">
+              <span class="control-label">Recently peeked (softly reinforced):</span>
+              <div id="fl-friction-chips" class="friction-chips"></div>
+            </div>
+
+            <form id="user-profile-form" class="profile-form">
+              <div class="profile-form-grid">
+                <div class="form-row">
+                  <label for="up-name">Your Name</label>
+                  <input id="up-name" type="text" placeholder="e.g. William / ウィリアム" />
+                </div>
+                <div class="form-row">
+                  <label for="up-level">Level Calibration</label>
+                  <select id="up-level">
+                    <option value="auto">Auto (from Fluency Gauge)</option>
+                    <option value="Beginner (Pre-N5)">Beginner (Pre-N5)</option>
+                    <option value="Upper Beginner (~N5)">Upper Beginner (~N5)</option>
+                    <option value="Elementary (~N4)">Elementary (~N4)</option>
+                    <option value="Intermediate (~N3)">Intermediate (~N3)</option>
+                    <option value="Upper Intermediate (~N2)">Upper Intermediate (~N2)</option>
+                    <option value="Advanced (~N1)">Advanced (~N1)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row">
+                <label for="up-whisper">Speech-to-Text Model (Hold Space)</label>
+                <select id="up-whisper" style="max-width:none;padding:8px 10px;font-size:0.86rem;"></select>
+              </div>
+              <div class="form-row">
+                <label for="up-bio">About Me (Starting Info Shared With All Characters)</label>
+                <textarea id="up-bio" rows="3" placeholder="Hobbies, job, favorite games/anime, goals—anything you want your partners to know from the start…"></textarea>
+              </div>
+              <div class="profile-form-footer">
+                <label class="checkbox-row">
+                  <input id="up-adaptive" type="checkbox" checked />
+                  <span>Adaptive difficulty (calibrate partner Japanese &amp; gently reinforce recently peeked words)</span>
+                </label>
+                <button type="submit" class="send-btn">Save Profile</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Tab 2: Long-Term Memory -->
+          <section id="tab-memory" class="tab-panel hidden">
+            <div class="memory-toolbar">
+              <button id="mem-extract-btn" class="btn-accent-outline" type="button">
+                ✦ Extract Memory from Current Chat
+              </button>
+              <form id="mem-add-form" class="mem-add-form">
+                <select id="mem-cat">
+                  <option value="hobby">hobby</option>
+                  <option value="life">life</option>
+                  <option value="preference">preference</option>
+                  <option value="background">background</option>
+                  <option value="goal">goal</option>
+                  <option value="general">general</option>
+                </select>
+                <input id="mem-input" type="text" placeholder="Add a fact manually (e.g. Loves sci-fi games and ramen)…" />
+                <button type="submit" class="btn-subtle">+ Add</button>
+              </form>
+            </div>
+
+            <div class="memory-columns">
+              <div class="memory-col">
+                <h3 class="section-heading">Facts Characters Remember About You</h3>
+                <div id="mem-facts-list" class="facts-list"></div>
+              </div>
+              <div class="memory-col">
+                <h3 class="section-heading">Past Conversation Summaries</h3>
+                <div id="mem-summaries-list" class="summaries-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Tab 3: Known-Word Dictionary -->
+          <section id="tab-vocab" class="tab-panel hidden">
+            <div class="vocab-toolbar">
+              <div class="vocab-filters">
+                <button type="button" class="chip active-chip" data-vfilter="all">All</button>
+                <button type="button" class="chip" data-vfilter="active">Active / Known</button>
+                <button type="button" class="chip" data-vfilter="passive">Passive</button>
+                <button type="button" class="chip" data-vfilter="learning">Peeked / Learning</button>
+              </div>
+              <input id="vocab-search" class="vocab-search" type="text" placeholder="Search Japanese word or reading…" />
+            </div>
+
+            <form id="vocab-seed-form" class="vocab-seed-form">
+              <input id="vocab-seed-input" type="text" placeholder="Seed words you already know (paste Japanese words or sentences, e.g. 映画 食べる 面白い)…" />
+              <button type="submit" class="btn-subtle">+ Mark Known</button>
+            </form>
+
+            <div class="vocab-table-wrap">
+              <table class="vocab-table">
+                <thead>
+                  <tr>
+                    <th>Word</th>
+                    <th>Reading</th>
+                    <th>Used</th>
+                    <th>Seen</th>
+                    <th>Peeks</th>
+                    <th>Status (click to toggle)</th>
+                  </tr>
+                </thead>
+                <tbody id="vocab-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=6"></script>
+</body>
+</html>

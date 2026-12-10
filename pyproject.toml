@@ -1,0 +1,18 @@
+[project]
+name = "kaiwa"
+version = "0.1.0"
+description = "Local LLM-powered Japanese immersion learning app"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "httpx>=0.28.0",
+    "aiosqlite>=0.20.0",
+    "python-multipart>=0.0.18",
+    "faster-whisper>=1.1.0",
+    "nvidia-cublas-cu12>=12.4",
+    "sudachipy>=0.6.8",
+    "sudachidict-full>=20241021",
+    "jamdict>=0.1a11.post2",
+    "jamdict-data>=1.5",
+]
