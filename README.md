@@ -4,18 +4,25 @@ Local, keyboard-driven Japanese immersion app powered by Ollama, SudachiPy, and 
 
 ## Quick Start
 
+Launch as a standalone desktop app (starts backend + VOICEVOX automatically, opens Chromium app window, and shuts everything down when closed):
+
+```bash
+kaiwa
+```
+
+Or launch **Kaiwa (会話)** from your desktop app launcher (`~/.local/share/applications/kaiwa.desktop`).
+
+For development with live backend reload:
 ```bash
 cd /home/williamg/Projects/kaiwa
 uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Then open **http://127.0.0.1:8000** in your browser.
-
 ## Keyboard Controls (Normal Mode)
 
 | Key | Action |
 | :--- | :--- |
-| `i` | Enter **Insert mode** to type a Japanese message (`Enter` sends, `Shift+Enter` newline, `Esc` exits) |
+| `i` | Enter **Insert mode** to type a Japanese message (`Ctrl+Enter` sends, plain `Enter` is safe for Mozc/newlines, `Esc` exits) |
 | `k` | Select bottom-most message (if none selected) / move up |
 | `j` | Select top-most message (if none selected) / move down |
 | `gg` / `G` | Jump to top-most / bottom-most message |

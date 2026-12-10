@@ -2,6 +2,7 @@ import asyncio
 import ctypes
 import gc
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -118,10 +119,15 @@ async def list_voicevox_speakers() -> list[dict[str, Any]]:
     return speakers
 
 
+_VOICE_STRIP_RE = re.compile(
+    r"[*_`~#]|[\U00010000-\U0010ffff]|[\u2600-\u27bf\ufe0f]"
+)
+
+
 async def synthesize_voicevox_wav(
     text: str, speaker_id: int = 13, speed_scale: float = 1.0
 ) -> bytes:
-    clean_text = text.strip()
+    clean_text = _VOICE_STRIP_RE.sub("", text).strip()
     if not clean_text:
         raise ValueError("Cannot synthesize empty text")
 

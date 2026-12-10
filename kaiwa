@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="/home/williamg/Projects/kaiwa"
+PORT="${KAIWA_PORT:-8000}"
+URL="http://127.0.0.1:${PORT}"
+PROFILE_DIR="${PROJECT_DIR}/data/chromium-profile"
+LOG_FILE="${PROJECT_DIR}/data/kaiwa-server.log"
+
+mkdir -p "${PROJECT_DIR}/data" "${PROFILE_DIR}"
+
+SERVER_PID=""
+STARTED_SERVER=0
+
+cleanup() {
+  if [[ "${STARTED_SERVER}" -eq 1 && -n "${SERVER_PID}" ]]; then
+    if kill -0 "${SERVER_PID}" 2>/dev/null; then
+      kill -TERM "${SERVER_PID}" 2>/dev/null || true
+      # Wait up to 5s for uvicorn + VOICEVOX graceful shutdown
+      for _ in $(seq 1 25); do
+        kill -0 "${SERVER_PID}" 2>/dev/null || break
+        sleep 0.2
+      done
+      kill -KILL "${SERVER_PID}" 2>/dev/null || true
+    fi
+  fi
+}
+trap cleanup EXIT INT TERM
+
+# Start FastAPI backend (+ auto-managed VOICEVOX) only if not already running
+if ! curl -sf "${URL}/api/health" >/dev/null 2>&1; then
+  cd "${PROJECT_DIR}"
+  "${PROJECT_DIR}/.venv/bin/uvicorn" backend.main:app \
+    --host 127.0.0.1 \
+    --port "${PORT}" \
+    >>"${LOG_FILE}" 2>&1 &
+  SERVER_PID=$!
+  STARTED_SERVER=1
+
+  # Wait up to 20s for FastAPI + SudachiPy/JMdict warm-up
+  ready=0
+  for _ in $(seq 1 80); do
+    if curl -sf "${URL}/api/health" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+      echo "Kaiwa server exited early. Check ${LOG_FILE}" >&2
+      exit 1
+    fi
+    sleep 0.25
+  done
+
+  if [[ "${ready}" -ne 1 ]]; then
+    echo "Timed out waiting for Kaiwa server at ${URL}. Check ${LOG_FILE}" >&2
+    exit 1
+  fi
+fi
+
+# Launch Chromium as a standalone single-app window with an isolated profile
+# so this process stays alive until you close the Kaiwa window.
+/usr/bin/chromium \
+  --app="${URL}" \
+  --user-data-dir="${PROFILE_DIR}" \
+  --class=kaiwa \
+  --name=kaiwa \
+  --no-first-run \
+  --no-default-browser-check \
+  --ozone-platform-hint=auto \
+  --enable-wayland-ime

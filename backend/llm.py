@@ -44,7 +44,9 @@ async def stream_partner_reply(
     profile_facts: list[dict[str, Any]] | None = None,
     recent_summaries: list[dict[str, Any]] | None = None,
     fluency: dict[str, Any] | None = None,
-) -> AsyncIterator[str]:
+    enable_thinking: bool = True,
+) -> AsyncIterator[tuple[str, str]]:
+    """Yields (kind, delta) tuples where kind is 'thinking' or 'content'."""
     system_prompt = build_partner_system_prompt(
         partner_name=partner_name,
         persona=persona,
@@ -55,6 +57,7 @@ async def stream_partner_reply(
     )
     messages = [{"role": "system", "content": system_prompt}, *history]
 
+    use_think = enable_thinking and _supports_think_flag(model)
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
@@ -64,9 +67,9 @@ async def stream_partner_reply(
         },
     }
     if _supports_think_flag(model):
-        payload["think"] = False
+        payload["think"] = use_think
 
-    timeout = httpx.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0)
+    timeout = httpx.Timeout(connect=10.0, read=180.0, write=10.0, pool=10.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         async with client.stream(
             "POST", f"{OLLAMA_BASE_URL}/api/chat", json=payload
@@ -76,9 +79,13 @@ async def stream_partner_reply(
                 if not line:
                     continue
                 chunk = json.loads(line)
-                content = chunk.get("message", {}).get("content", "")
+                msg = chunk.get("message") or {}
+                thinking = msg.get("thinking", "")
+                if thinking:
+                    yield ("thinking", thinking)
+                content = msg.get("content", "")
                 if content:
-                    yield content
+                    yield ("content", content)
                 if chunk.get("done"):
                     break
 
@@ -137,7 +144,10 @@ async def stream_tutor_reply(
     target_token: dict[str, Any] | None,
     tutor_history: list[dict[str, str]],
     draft_text: str | None = None,
-) -> AsyncIterator[str]:
+    max_tokens: int = 240,
+    enable_thinking: bool = True,
+) -> AsyncIterator[tuple[str, str]]:
+    """Yields (kind, delta) tuples where kind is 'thinking' or 'content'."""
     system_prompt = build_tutor_system_prompt(
         partner_name=partner_name,
         persona=persona,
@@ -148,16 +158,24 @@ async def stream_tutor_reply(
     )
     messages = [{"role": "system", "content": system_prompt}, *tutor_history]
 
+    use_think = enable_thinking and _supports_think_flag(model)
+    # Qwen 3 thinking mode recommends temperature >= 0.6 / top_p 0.95 to avoid reasoning loops.
+    options: dict[str, Any] = (
+        {"temperature": 0.6, "top_p": 0.95} if use_think else {"temperature": 0.25}
+    )
+    # Only enforce a hard token cap in fast (non-thinking) mode; when thinking is ON,
+    # Ollama counts reasoning + answer together, so capping can cut off the final answer.
+    if not use_think:
+        options["num_predict"] = max_tokens
+
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": True,
-        "options": {
-            "temperature": 0.35,
-        },
+        "options": options,
     }
     if _supports_think_flag(model):
-        payload["think"] = False
+        payload["think"] = use_think
 
     timeout = httpx.Timeout(connect=10.0, read=180.0, write=10.0, pool=10.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
@@ -169,9 +187,13 @@ async def stream_tutor_reply(
                 if not line:
                     continue
                 chunk = json.loads(line)
-                content = chunk.get("message", {}).get("content", "")
+                msg = chunk.get("message") or {}
+                thinking = msg.get("thinking", "")
+                if thinking:
+                    yield ("thinking", thinking)
+                content = msg.get("content", "")
                 if content:
-                    yield content
+                    yield ("content", content)
                 if chunk.get("done"):
                     break
 

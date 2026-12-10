@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>会話 · Kaiwa</title>
-  <link rel="stylesheet" href="/static/style.css?v=5" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="stylesheet" href="/static/style.css?v=8" />
 </head>
 <body>
   <div id="app">
@@ -45,6 +46,9 @@
           <span class="control-label">Model</span>
           <select id="model-select" tabindex="-1"></select>
         </label>
+        <button id="chat-think-btn" class="btn-subtle btn-active" type="button" tabindex="-1" title="Toggle chat partner thinking/reasoning mode (supported on Qwen 3 models)">
+          🧠 Think
+        </button>
         <button id="autoplay-btn" class="btn-subtle btn-active" type="button" tabindex="-1" title="Toggle auto-playing partner voice replies">
           🔊 Auto
         </button>
@@ -57,7 +61,7 @@
         <div id="messages-list" class="messages-list"></div>
         <div id="empty-state" class="empty-state hidden">
           <div class="empty-jp">はじめましょう！</div>
-          <p>Press <kbd>i</kbd> to start typing in Japanese and press <kbd>Enter</kbd> to talk with <span id="empty-partner-name">ハル</span>.</p>
+          <p>Press <kbd>i</kbd> to start typing in Japanese and press <kbd>Ctrl+Enter</kbd> to talk with <span id="empty-partner-name">ハル</span>.</p>
           <div class="key-legend">
             <span><kbd>j</kbd> / <kbd>k</kbd> select message</span>
             <span><kbd>0-9</kbd> select word</span>
@@ -78,6 +82,9 @@
             <span>Shadow Tutor</span>
           </div>
           <div class="tutor-header-actions">
+            <button id="tutor-think-btn" class="btn-subtle btn-active" type="button" tabindex="-1" title="Toggle Tutor thinking/reasoning mode (supported on Qwen 3 models)">
+              🧠 Think
+            </button>
             <button id="tutor-clear-btn" class="btn-subtle" type="button" tabindex="-1" title="Clear this analysis thread">
               Clear
             </button>
@@ -156,7 +163,7 @@
       <textarea
         id="chat-input"
         rows="1"
-        placeholder="Press i to write in Japanese… (Enter to send, Shift+Enter for newline, Esc for Normal mode)"
+        placeholder="Press i to write in Japanese… (Ctrl+Enter to send, Esc for Normal mode)"
       ></textarea>
       <button id="send-btn" class="send-btn" type="button" tabindex="-1">Send</button>
     </footer>
@@ -376,6 +383,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

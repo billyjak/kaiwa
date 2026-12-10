@@ -77,6 +77,7 @@ class VoicePreviewReq(BaseModel):
 class SendMessageReq(BaseModel):
     content: str
     rewind_from_message_id: int | None = None
+    enable_thinking: bool = True
 
 
 class LookupTelemetryReq(BaseModel):
@@ -91,6 +92,7 @@ class TutorAskReq(BaseModel):
     target_token_index: int | None = None
     question: str = ""
     draft_text: str | None = None
+    enable_thinking: bool = True
 
 
 class VoiceCheckReq(BaseModel):
@@ -313,8 +315,9 @@ async def send_message(conversation_id: int, req: SendMessageReq):
 
         # 2. Stream the Partner LLM's Japanese reply live
         assistant_chunks: list[str] = []
+        sent_thinking_signal = False
         try:
-            async for delta in llm.stream_partner_reply(
+            async for kind, delta in llm.stream_partner_reply(
                 model=conv["model"],
                 partner_name=conv["partner_name"],
                 history=history_for_llm,
@@ -323,9 +326,15 @@ async def send_message(conversation_id: int, req: SendMessageReq):
                 profile_facts=profile_facts,
                 recent_summaries=recent_summaries,
                 fluency=fluency,
+                enable_thinking=req.enable_thinking,
             ):
-                assistant_chunks.append(delta)
-                yield _sse("chunk", {"delta": delta})
+                if kind == "thinking":
+                    if not sent_thinking_signal:
+                        sent_thinking_signal = True
+                        yield _sse("responding", {"partner_name": conv["partner_name"]})
+                else:
+                    assistant_chunks.append(delta)
+                    yield _sse("chunk", {"delta": delta})
         except Exception as exc:
             yield _sse("error", {"message": f"Ollama error: {exc}"})
             return
@@ -776,8 +785,10 @@ async def ask_tutor(conversation_id: int, req: TutorAskReq):
         yield _sse("user_message", saved_user_msg)
 
         chunks: list[str] = []
+        # High safety ceiling only (fast mode); length is governed by proportional-density prompting
+        max_tokens = 1200
         try:
-            async for delta in llm.stream_tutor_reply(
+            async for kind, delta in llm.stream_tutor_reply(
                 model=conv["model"],
                 partner_name=conv["partner_name"],
                 persona=persona,
@@ -786,9 +797,14 @@ async def ask_tutor(conversation_id: int, req: TutorAskReq):
                 target_token=target_tok,
                 tutor_history=tutor_history,
                 draft_text=req.draft_text,
+                max_tokens=max_tokens,
+                enable_thinking=req.enable_thinking,
             ):
-                chunks.append(delta)
-                yield _sse("chunk", {"delta": delta})
+                if kind == "thinking":
+                    yield _sse("thinking", {"delta": delta})
+                else:
+                    chunks.append(delta)
+                    yield _sse("chunk", {"delta": delta})
         except Exception as exc:
             yield _sse("error", {"message": f"Tutor error: {exc}"})
             return

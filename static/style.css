@@ -445,6 +445,20 @@ rt {
 }
 
 /* Streaming indicator */
+.responding-placeholder {
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 0.94rem;
+  font-style: italic;
+  line-height: 1.8;
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
 .streaming-cursor::after {
   content: "▍";
   color: var(--accent);
@@ -1114,6 +1128,38 @@ rt {
 .tutor-send-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.tutor-send-btn.btn-stop {
+  background: var(--red);
+  color: #0e1117;
+}
+
+.tutor-thinking-box {
+  margin-bottom: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  background: rgba(187, 154, 247, 0.08);
+  border: 1px solid rgba(187, 154, 247, 0.25);
+  border-radius: 6px;
+  padding: 5px 9px;
+}
+
+.tutor-thinking-box summary {
+  cursor: pointer;
+  color: var(--purple);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  user-select: none;
+}
+
+.tutor-thinking-content {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 
 /* Phase 4: Profile, Long-Term Memory & Known-Word Dictionary Modal */

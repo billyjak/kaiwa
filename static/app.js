@@ -29,6 +29,9 @@
     tutorMessages: [],
     tutorStreaming: false,
     tutorStreamingRaw: "",
+    tutorThinkingRaw: "",
+    tutorEnableThinking: true,
+    tutorAbortController: null,
 
     // Vim navigation state
     mode: "NORMAL", // "NORMAL" | "INSERT"
@@ -72,6 +75,7 @@
     // Streaming state
     isStreaming: false,
     streamingRawText: "",
+    chatEnableThinking: true,
   };
 
   // DOM elements
@@ -83,6 +87,7 @@
     editPersonasBtn: document.getElementById("edit-personas-btn"),
     openProfileBtn: document.getElementById("open-profile-btn"),
     modelSelect: document.getElementById("model-select"),
+    chatThinkBtn: document.getElementById("chat-think-btn"),
     autoPlayBtn: document.getElementById("autoplay-btn"),
     ollamaStatus: document.getElementById("ollama-status"),
 
@@ -128,6 +133,7 @@
     rewindCancelBtn: document.getElementById("rewind-cancel-btn"),
 
     tutorPane: document.getElementById("tutor-pane"),
+    tutorThinkBtn: document.getElementById("tutor-think-btn"),
     tutorClearBtn: document.getElementById("tutor-clear-btn"),
     tutorCloseBtn: document.getElementById("tutor-close-btn"),
     tutorTargetLabel: document.getElementById("tutor-target-label"),
@@ -166,6 +172,19 @@
   };
 
   let toastTimeout = null;
+  let lastCompositionEndAt = 0;
+
+  window.addEventListener("compositionend", () => {
+    lastCompositionEndAt = Date.now();
+  });
+
+  function isImeCommitEvent(e) {
+    return (
+      e.isComposing ||
+      e.keyCode === 229 ||
+      Date.now() - lastCompositionEndAt < 150
+    );
+  }
 
   function showToast(text, durationMs = 2400) {
     el.toast.textContent = text;
@@ -393,7 +412,10 @@
     el.sendBtn.disabled = true;
 
     try {
-      const payload = { content };
+      const payload = {
+        content,
+        enable_thinking: state.chatEnableThinking,
+      };
       if (rewindId !== null) {
         payload.rewind_from_message_id = rewindId;
       }
@@ -970,17 +992,18 @@
     card.id = "streaming-bubble";
     card.className = "message role-assistant";
 
+    const partnerName = state.currentConv?.partner_name || "ハル";
     const meta = document.createElement("div");
     meta.className = "message-meta";
     const speaker = document.createElement("span");
     speaker.className = "speaker-name";
-    speaker.textContent = state.currentConv?.partner_name || "ハル";
+    speaker.textContent = partnerName;
     meta.appendChild(speaker);
     card.appendChild(meta);
 
     const jp = document.createElement("div");
-    jp.className = "message-jp streaming-cursor";
-    jp.textContent = "";
+    jp.className = "message-jp responding-placeholder";
+    jp.textContent = `${partnerName} is responding…`;
     card.appendChild(jp);
 
     el.list.appendChild(card);
@@ -990,7 +1013,11 @@
     const bubble = document.getElementById("streaming-bubble");
     if (!bubble) return;
     const jp = bubble.querySelector(".message-jp");
-    if (jp) jp.textContent = text;
+    if (jp) {
+      jp.classList.remove("responding-placeholder");
+      jp.classList.add("streaming-cursor");
+      jp.textContent = text;
+    }
   }
 
   function removeStreamingBubble() {
@@ -1216,7 +1243,7 @@
     state.rewindFromMsgId = msg.id;
     state.rewindFromMsgIdx = state.selectedMsgIdx;
     const removedCount = state.messages.length - state.selectedMsgIdx;
-    el.rewindBannerText.textContent = `Rewinding to Msg ${state.selectedMsgIdx + 1} (replaces ${removedCount} msg${removedCount === 1 ? "" : "s"}) — Enter to resend`;
+    el.rewindBannerText.textContent = `Rewinding to Msg ${state.selectedMsgIdx + 1} (replaces ${removedCount} msg${removedCount === 1 ? "" : "s"}) — Ctrl+Enter to resend`;
     el.rewindBanner.classList.remove("hidden");
     el.sendBtn.textContent = "Resend";
     el.input.value = msg.raw_text;
@@ -1795,11 +1822,27 @@
       const box = document.createElement("div");
       box.id = "tutor-streaming-box";
       box.className = "tutor-msg role-assistant";
+
+      if (state.tutorThinkingRaw || (state.tutorEnableThinking && !state.tutorStreamingRaw)) {
+        const details = document.createElement("details");
+        details.className = "tutor-thinking-box";
+        const summary = document.createElement("summary");
+        summary.textContent = state.tutorStreamingRaw
+          ? "🧠 Thought process (click to inspect)"
+          : "🧠 Thinking…";
+        const content = document.createElement("div");
+        content.className = "tutor-thinking-content";
+        content.textContent = state.tutorThinkingRaw || "Reasoning through Japanese grammar…";
+        details.appendChild(summary);
+        details.appendChild(content);
+        box.appendChild(details);
+      }
+
       const body = document.createElement("div");
-      body.className = "tutor-msg-body streaming-cursor";
+      body.className = "tutor-msg-body" + (state.tutorStreamingRaw ? " streaming-cursor" : "");
       body.innerHTML = state.tutorStreamingRaw
         ? renderSimpleMarkdown(state.tutorStreamingRaw)
-        : "Thinking…";
+        : "";
       box.appendChild(body);
       el.tutorMessages.appendChild(box);
     }
@@ -1886,8 +1929,31 @@
     }
   }
 
+  function stopTutorStream() {
+    if (!state.tutorStreaming) return;
+    if (state.tutorAbortController) {
+      state.tutorAbortController.abort();
+      state.tutorAbortController = null;
+    }
+    const partial = state.tutorStreamingRaw.trim();
+    state.tutorStreaming = false;
+    state.tutorStreamingRaw = "";
+    state.tutorThinkingRaw = "";
+    if (partial) {
+      state.tutorMessages.push({
+        role: "assistant",
+        content: `${partial} *(stopped)*`,
+      });
+    }
+    el.tutorSendBtn.classList.remove("btn-stop");
+    el.tutorSendBtn.disabled = false;
+    renderTutorMessages();
+    updateTutorPlaceholder();
+  }
+
   function closeTutorPane() {
     if (!state.tutorOpen) return;
+    stopTutorStream();
     state.tutorOpen = false;
     state.tutorInputFocused = false;
     state.tutorDraftText = null;
@@ -1909,7 +1975,11 @@
   }
 
   async function submitTutorQuestion() {
-    if (state.tutorStreaming || !state.currentConv) return;
+    if (state.tutorStreaming) {
+      stopTutorStream();
+      return;
+    }
+    if (!state.currentConv) return;
     const question = el.tutorInput.value.trim();
 
     // Global running conversation tutor always requires a question
@@ -1924,10 +1994,15 @@
       return;
     }
 
+    const controller = new AbortController();
+    state.tutorAbortController = controller;
     el.tutorInput.value = "";
     state.tutorStreaming = true;
     state.tutorStreamingRaw = "";
-    el.tutorSendBtn.disabled = true;
+    state.tutorThinkingRaw = "";
+    el.tutorSendBtn.disabled = false;
+    el.tutorSendBtn.textContent = "Stop";
+    el.tutorSendBtn.classList.add("btn-stop");
 
     try {
       const resp = await fetch(
@@ -1940,7 +2015,9 @@
             target_token_index: state.tutorTargetTokIdx,
             question,
             draft_text: state.tutorDraftText,
+            enable_thinking: state.tutorEnableThinking,
           }),
+          signal: controller.signal,
         }
       );
       if (!resp.ok || !resp.body) {
@@ -1964,10 +2041,16 @@
         }
       }
     } catch (err) {
+      if (err.name === "AbortError") return;
       showToast(`Tutor error: ${err.message}`, 4000);
     } finally {
+      if (state.tutorAbortController === controller) {
+        state.tutorAbortController = null;
+      }
       state.tutorStreaming = false;
       state.tutorStreamingRaw = "";
+      state.tutorThinkingRaw = "";
+      el.tutorSendBtn.classList.remove("btn-stop");
       el.tutorSendBtn.disabled = false;
       renderTutorMessages();
       updateTutorPlaceholder();
@@ -1998,12 +2081,27 @@
     } else if (eventName === "user_message") {
       state.tutorMessages.push(payload);
       renderTutorMessages();
+    } else if (eventName === "thinking") {
+      state.tutorThinkingRaw += payload.delta || "";
+      const box = document.getElementById("tutor-streaming-box");
+      const thinkEl = box ? box.querySelector(".tutor-thinking-content") : null;
+      if (thinkEl) {
+        thinkEl.textContent = state.tutorThinkingRaw;
+        thinkEl.scrollTop = thinkEl.scrollHeight;
+      } else {
+        renderTutorMessages();
+      }
     } else if (eventName === "chunk") {
       state.tutorStreamingRaw += payload.delta || "";
       const box = document.getElementById("tutor-streaming-box");
       if (box) {
+        const summaryEl = box.querySelector(".tutor-thinking-box summary");
+        if (summaryEl) summaryEl.textContent = "🧠 Thought process (click to inspect)";
         const body = box.querySelector(".tutor-msg-body");
-        if (body) body.innerHTML = renderSimpleMarkdown(state.tutorStreamingRaw);
+        if (body) {
+          body.classList.add("streaming-cursor");
+          body.innerHTML = renderSimpleMarkdown(state.tutorStreamingRaw);
+        }
         el.tutorMessages.scrollTop = el.tutorMessages.scrollHeight;
       } else {
         renderTutorMessages();
@@ -2011,6 +2109,7 @@
     } else if (eventName === "assistant_message") {
       state.tutorStreaming = false;
       state.tutorStreamingRaw = "";
+      state.tutorThinkingRaw = "";
       state.tutorMessages.push(payload);
       renderTutorMessages();
       updateTutorPlaceholder();
@@ -2073,6 +2172,14 @@
 
     // ANALYSIS MODE (Shadow Tutor open)
     if (state.tutorOpen) {
+      // Pressing Esc while Tutor is streaming immediately shuts it up!
+      if (state.tutorStreaming && e.key === "Escape") {
+        e.preventDefault();
+        stopTutorStream();
+        showToast("Tutor stopped", 1500);
+        return;
+      }
+
       if (state.tutorInputFocused) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -2081,7 +2188,7 @@
           } else {
             blurTutorInput();
           }
-        } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        } else if (e.key === "Enter" && !e.shiftKey && !isImeCommitEvent(e)) {
           e.preventDefault();
           submitTutorQuestion();
         }
@@ -2151,7 +2258,7 @@
       return;
     }
 
-    // INSERT MODE
+    // INSERT MODE (Main Japanese composer: Ctrl+Enter sends; plain Enter is reserved for Mozc)
     if (state.mode === "INSERT") {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -2159,7 +2266,7 @@
           cancelRewindEdit(true);
         }
         exitInsertMode();
-      } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      } else if (e.key === "Enter" && e.ctrlKey && !isImeCommitEvent(e)) {
         e.preventDefault();
         sendMessage();
       }
@@ -2415,6 +2522,18 @@
   el.tutorSendBtn.addEventListener("click", submitTutorQuestion);
   el.tutorCloseBtn.addEventListener("click", closeTutorPane);
   el.tutorClearBtn.addEventListener("click", clearTutorThread);
+  el.tutorThinkBtn.addEventListener("click", () => {
+    el.tutorThinkBtn.blur();
+    state.tutorEnableThinking = !state.tutorEnableThinking;
+    el.tutorThinkBtn.classList.toggle("btn-active", state.tutorEnableThinking);
+    el.tutorThinkBtn.textContent = state.tutorEnableThinking ? "🧠 Think" : "⚡ Fast";
+    showToast(
+      state.tutorEnableThinking
+        ? "Tutor thinking mode ON (higher accuracy on Qwen 3)"
+        : "Tutor fast mode ON (no thinking delay)",
+      2200
+    );
+  });
 
   el.convSelect.addEventListener("change", () => {
     const id = parseInt(el.convSelect.value, 10);
@@ -2443,6 +2562,19 @@
     });
     state.currentConv.model = model;
     showToast(`Switched model to ${model}`);
+  });
+
+  el.chatThinkBtn.addEventListener("click", () => {
+    el.chatThinkBtn.blur();
+    state.chatEnableThinking = !state.chatEnableThinking;
+    el.chatThinkBtn.classList.toggle("btn-active", state.chatEnableThinking);
+    el.chatThinkBtn.textContent = state.chatEnableThinking ? "🧠 Think" : "⚡ Fast";
+    showToast(
+      state.chatEnableThinking
+        ? "Partner thinking mode ON (more thoughtful in-character replies)"
+        : "Partner fast mode ON (instant streaming)",
+      2200
+    );
   });
 
   el.autoPlayBtn.addEventListener("click", () => {
